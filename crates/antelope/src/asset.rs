@@ -14,16 +14,23 @@ impl SymbolCode {
 
 impl fmt::Display for SymbolCode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut bytes = [0u8; 8];
+        let mut len = 0usize;
         let mut v = self.0;
         while v > 0 {
             let c = (v & 0xff) as u8;
             if c == 0 {
                 break;
             }
-            f.write_str(std::str::from_utf8(&[c]).map_err(|_| fmt::Error)?)?;
+            bytes[len] = c;
+            len += 1;
             v >>= 8;
         }
-        Ok(())
+        // Raw wire symbol_code bytes are untrusted (e.g., an ABI mis-decode or
+        // arbitrary contract row); Display must never return `fmt::Error`, which
+        // panics inside `.to_string()` / `format!`.
+        let text = String::from_utf8_lossy(&bytes[..len]);
+        f.write_str(&text)
     }
 }
 
@@ -156,5 +163,14 @@ mod tests {
         // indexer on untrusted chain data.
         let sym: Symbol = "250,BAD".parse().unwrap();
         assert_eq!(Asset::new(42, sym).to_string(), "42 BAD");
+    }
+
+    #[test]
+    fn symbol_code_display_survives_non_utf8_bytes() {
+        // Arbitrary/corrupt symbol_code bytes off the wire must not return
+        // `fmt::Error` and panic `.to_string()` / `format!`.
+        let sym = SymbolCode(0x0041_FF42);
+        let rendered = sym.to_string();
+        assert_eq!(rendered, "B\u{FFFD}A");
     }
 }
